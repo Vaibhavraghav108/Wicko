@@ -1,10 +1,9 @@
 import logging
 import asyncio
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Request
 
 from app.database import (
     get_contact_by_number,
-    get_or_create_contact,
     save_message,
     fetch_last_n_messages,
     hourly_reply_count,
@@ -21,7 +20,7 @@ from app.utils import (
     notify_me,
 )
 from app.scheduler import random_delay, schedule_delayed_send
-from app.config import RATE_LIMIT_PER_HOUR, MAX_HISTORY, KILL_SWITCH_KEYWORD, MY_NUMBER, STYLE_EXAMPLES_PATH, WEBHOOK_SECRET
+from app.config import RATE_LIMIT_PER_HOUR, MAX_HISTORY, KILL_SWITCH_KEYWORD, KILL_SWITCH_RESUME_KEYWORD, MY_NUMBER, STYLE_EXAMPLES_PATH, WEBHOOK_SECRET
 from langchain_core.messages import HumanMessage, AIMessage
 
 logger = logging.getLogger(__name__)
@@ -34,8 +33,8 @@ def load_style_examples() -> str:
         with open(STYLE_EXAMPLES_PATH, "r", encoding="utf-8") as f:
             content = f.read()
             lines = [l.strip() for l in content.split("\n") if l.strip()]
-            sample = lines[:10]
-            return "\n".join(sample)
+            lines = [l for l in lines if not l.startswith("<!--") and not l.endswith("-->")]
+            return "\n".join(lines) if lines else "No examples available."
     except FileNotFoundError:
         logger.warning("style_examples.md not found at %s", STYLE_EXAMPLES_PATH)
         return "No examples available."
@@ -53,20 +52,27 @@ def build_history(messages: list[dict]):
 
 async def process_incoming(contact_id: int, wa_number: str, message_text: str, contact_name: str):
 
+    if wa_number == MY_NUMBER:
+        normalized = message_text.strip().upper()
+        if normalized == KILL_SWITCH_KEYWORD:
+            await set_paused(True)
+            await notify_me("System", "Kill switch activated — bot paused.")
+            logger.info("Kill switch activated by %s", wa_number)
+            return
+        if normalized == KILL_SWITCH_RESUME_KEYWORD:
+            await set_paused(False)
+            await notify_me("System", "Bot resumed.")
+            logger.info("Kill switch deactivated by %s", wa_number)
+            return
+
     if await is_paused():
         logger.info("Bot is paused — ignoring message from %s", wa_number)
-        return
-
-    if message_text.strip().upper() == KILL_SWITCH_KEYWORD and wa_number == MY_NUMBER:
-        await set_paused(True)
-        await notify_me("System", "Kill switch activated — bot paused.")
-        logger.info("Kill switch activated by %s", wa_number)
         return
 
     reply_count = await hourly_reply_count(contact_id)
     if reply_count >= RATE_LIMIT_PER_HOUR:
         logger.warning("Rate limit hit for contact %s (%d/hr)", wa_number, reply_count)
-        await notify_me(contact_name or wa_number, message_text, draft=None)
+        await notify_me(contact_name or wa_number, message_text, reason="rate_limit")
         return
 
     history_rows = await fetch_last_n_messages(contact_id, n=MAX_HISTORY)
@@ -112,12 +118,11 @@ async def process_incoming(contact_id: int, wa_number: str, message_text: str, c
 @router.post("/webhook")
 async def webhook(request: Request):
     if WEBHOOK_SECRET:
-        auth_header = request.headers.get("Authorization", "")
-        bearer = auth_header[7:] if auth_header.startswith("Bearer ") else ""
+        auth = request.headers.get("Authorization", "")
+        bearer = auth[len("Bearer "):] if auth.startswith("Bearer ") else ""
         token = request.headers.get("X-Webhook-Secret") or bearer
         if token != WEBHOOK_SECRET:
-            logger.warning("Webhook call with invalid or missing secret")
-            raise HTTPException(status_code=403, detail="Forbidden")
+            return {"status": "unauthorized"}
 
     try:
         payload = await request.json()
@@ -137,17 +142,11 @@ async def webhook(request: Request):
         logger.info("Missing sender or message")
         return {"status": "ok"}
 
-    if len(message_text) > 10000:
-        logger.warning("Oversized message (%d chars) from %s — rejected", len(message_text), sender_number)
-        return {"status": "ok"}
-
     contact = await get_contact_by_number(sender_number)
 
     if not contact or not contact.get("whitelisted"):
         logger.info("Ignored non-whitelisted contact: %s", sender_number)
         return {"status": "ok"}
-
-    contact = await get_or_create_contact(sender_number, sender_name)
 
     await save_message(contact["id"], "user", message_text)
 

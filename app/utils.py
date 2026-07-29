@@ -1,9 +1,13 @@
 import httpx
 import logging
 from typing import Optional
-from app.config import WAHA_BASE_URL, WAHA_SESSION, MY_NUMBER,WAHA_API_KEY
+from app.config import WAHA_BASE_URL, WAHA_SESSION, MY_NUMBER, WAHA_API_KEY
 
 logger = logging.getLogger(__name__)
+
+
+def _waha_headers() -> dict:
+    return {"X-Api-Key": WAHA_API_KEY} if WAHA_API_KEY else {}
 
 
 async def send_via_waha(to_number: str, text: str) -> bool:
@@ -18,9 +22,7 @@ async def send_via_waha(to_number: str, text: str) -> bool:
             resp = await client.post(
                 url,
                 json=payload,
-                headers={
-                    "X-Api-Key": WAHA_API_KEY
-                },
+                headers=_waha_headers(),
             )
             resp.raise_for_status()
             logger.info("Sent to %s: %s", to_number, text[:60])
@@ -30,15 +32,16 @@ async def send_via_waha(to_number: str, text: str) -> bool:
         return False
 
 
-async def notify_me(contact_name: str, incoming_message: str, draft: Optional[str] = None):
+async def notify_me(contact_name: str, incoming_message: str, draft: Optional[str] = None, reason: str = "escalation"):
     if not MY_NUMBER:
         logger.warning("MY_NUMBER not set — skipping notification")
         return
 
-    summary = f"*Escalation from {contact_name}*\n\nIncoming: {incoming_message}"
+    label = "Escalation" if reason == "escalation" else "Rate limit"
+    summary = f"*{label} from {contact_name}*\n\nIncoming: {incoming_message}"
     if draft:
         summary += f"\n\nDraft: {draft}"
-    summary += "\n\nCheck /escalations in the database."
+    summary += f"\n\nReason: {reason}"
 
     await send_via_waha(MY_NUMBER, summary)
 
@@ -65,9 +68,7 @@ async def extract_sender_number(payload: dict) -> Optional[str]:
             async with httpx.AsyncClient(timeout=15) as client:
                 resp = await client.get(
                     url,
-                    headers={
-                        "X-Api-Key": WAHA_API_KEY
-                    },
+                    headers=_waha_headers(),
                 )
                 resp.raise_for_status()
 

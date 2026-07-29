@@ -4,8 +4,6 @@ import logging
 from app.utils import send_via_waha
 from app.database import save_message
 from app.config import (
-    DELAY_MIN_SECONDS,
-    DELAY_MAX_SECONDS,
     LONG_PAUSE_PROBABILITY,
     LONG_PAUSE_MIN_SECONDS,
     LONG_PAUSE_MAX_SECONDS,
@@ -15,14 +13,16 @@ logger = logging.getLogger(__name__)
 
 
 def random_delay(message_text: str) -> int:
-    msg_len = len(message_text)
-    length_boost = min(msg_len // 15, 15)
+    word_count = len(message_text.split())
 
-    delay = random.randint(
-        DELAY_MIN_SECONDS + length_boost,
-        DELAY_MAX_SECONDS + length_boost,
-    )
+    if word_count <= 5:
+        delay = random.randint(2, 4)
+    elif word_count <= 15:
+        delay = random.randint(4, 7)
+    else:
+        delay = random.randint(7, 10)
 
+    # Occasionally simulate getting distracted
     if random.random() < LONG_PAUSE_PROBABILITY:
         delay += random.randint(LONG_PAUSE_MIN_SECONDS, LONG_PAUSE_MAX_SECONDS)
 
