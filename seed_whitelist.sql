@@ -4,5 +4,7 @@
 --   docker exec -i autonomous-whatsapp-agent-postgres-1 psql -U postgres -d whatsapp_agent < seed_whitelist.sql
 
 INSERT INTO contacts (wa_number, name, whitelisted) VALUES
-    ('919999999998', 'Suman Lata', TRUE)
+    ('919XXXXXXXXX', 'Contact 1', TRUE),
+    ('918XXXXXXXXX', 'Contact 2', TRUE),
+    ('919XXXXXXXXX', 'Contact 3', TRUE)
 ON CONFLICT (wa_number) DO UPDATE SET whitelisted = TRUE;

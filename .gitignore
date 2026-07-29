@@ -1,5 +1,8 @@
 # Environment
 .env
+.env.local
+.env.production
+.env.development
 
 # WAHA session data
 sessions/
@@ -24,3 +27,28 @@ venv/
 # OS
 .DS_Store
 Thumbs.db
+
+# Security - certificates, keys, secrets
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cert
+*.keystore
+*.jks
+secrets/
+credentials.json
+service-account.json
+gcp-key.json
+*-key.json
+*.secret
+
+# Logs - may contain message content and PII
+*.log
+
+# Database files - may contain message history and contacts
+*.sqlite3
+*.sqlite3-shm
+*.sqlite3-wal
+pgdata/
